@@ -31,7 +31,7 @@ sybil:    $(filter econ/Sybil%,$(DEF))
 
 $(RUNS): %.tlc: %.cfg
 	@cd $(@D) && c=$(basename $(@F)) && m=$${c%%_*} && tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \
-	{ $(TLC) -metadir states/$$c -config $$c.cfg $$m.tla > $$tmp/log; rc=$$?; echo "== $$c"; cat $$tmp/log; \
+	{ $(TLC) -metadir states/$$c -dump dot,actionlabels states/$$c.dot -config $$c.cfg $$m.tla > $$tmp/log; rc=$$?; echo "== $$c"; cat $$tmp/log; \
 	  if head -1 $$c.cfg | grep -q 'violation expected'; then \
 	    test $$rc -ge 12 -a $$rc -le 13 || { echo "FAIL $$c: expected a violation, got rc=$$rc"; exit 1; }; \
 	    want=$$(awk '/^INVARIANTS/ {print "Invariant " $$2 " is violated"; exit}' $$c.cfg); \
