@@ -4,7 +4,7 @@
 #   ci-image.sh amd64      build + push $IMAGE:$TAG-amd64
 #   ci-image.sh arm64      build + push $IMAGE:$TAG-arm64
 #   ci-image.sh manifest   combine both into $IMAGE:$TAG
-# Needs `docker login` for the registry. TAG must match the tag in .forgejo/workflows/tla.yml.
+# Needs `docker login` for the registry. TAG must match the tag in .forgejo/workflows/tla.yaml.
 set -eu
 IMAGE=${IMAGE:-code.sbclab.net/elykseer/tla-ci}
 TAG=${TAG:-3}

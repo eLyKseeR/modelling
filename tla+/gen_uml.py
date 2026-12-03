@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate PlantUML diagrams for every TLC config: what is modelled (deviations on/off)
-and what was validated. Reads the pos/*.cfg and econ/*.cfg files; as in the Makefile, the module is the
-cfg name up to the first "_", and a cfg whose first line says "violation expected" is a negative test.
-Output: uml/pos_configs.puml, uml/econ_configs.puml (one @startuml per config + an overview).
+and what was validated. Reads the pos/*.cfg, econ/*.cfg and commit/*.cfg files; as in the Makefile, the
+module is the cfg name up to the first "_", and a cfg whose first line says "violation expected" is a negative test.
+Output: uml/{pos,econ,commit}_configs.puml (one @startuml per config + an overview).
 Fails loudly (exit 1) when a cfg does not parse, lacks a constant a diagram needs, names a module without a
 diagram template, or (--check) when the committed uml/*.puml differ from what the cfgs say."""
 import re, os, sys, glob
@@ -144,8 +144,37 @@ def sybil_flow(c):
     edges = [('place', 'store'), ('store', 'paid'), ('syb', 'place'), ('att', 'place'), ('bnd', 'store')]
     return nodes, edges
 
+def commit_flow(c):
+    n = lambda k: c[k].strip('"')
+    order, gc, retire = n('Order'), n('LocalGC'), n('Retire')
+    nodes = [
+        ('add', 'Add blocks\\nK=%s per assembly' % n('K'), 'core', True),
+        ('ext', 'Extract chunks\\nNC=%s, one at a time' % n('NC'), 'core', True),
+        ('keys', 'Commit keys', 'core', True),
+        ('files', 'Commit file metadata', 'core', True),
+        ('per', 'Persist key\\nper assembly', 'def', n('KeyPersist') == 'per_assembly'),
+        ('ff', 'Files before keys', 'dev', order == 'files_first'),
+        ('atom', 'Atomic commit\\nkeys + files', 'def', order == 'atomic'),
+        ('inpl', 'Overwrite in place', 'dev', n('WriteMode') == 'in_place'),
+        ('guard', 'Guard references\\nkey and chunks durable', 'def', n('GuardRefs') == 'TRUE'),
+        ('fail', 'Chunk write fails\\nMaxFails=%s' % n('MaxFails'), 'dev', n('FailExtract') == 'TRUE'),
+        ('crash', 'Crash + restart\\nMaxCrashes=%s' % n('MaxCrashes'), 'dev', n('MaxCrashes') != '0'),
+        ('put', 'Distribute\\nR=%s copies, %s of %s chunks per sink' % (n('R'), n('W'), n('NC')), 'def',
+         n('Distribute') == 'after_commit'),
+        ('loss', 'Sink lost\\nMaxLoss=%s, share reassigned' % n('MaxLoss'), 'dev', n('MaxLoss') != '0'),
+        ('gcr', 'Remove local chunks\\nafter R copies', 'def', gc == 'after_r_replicas'),
+        ('gce', 'Remove local chunks\\neagerly', 'dev', gc == 'eager'),
+        ('dedup', 'Dedup\\nRuns=%s' % n('Runs'), 'def', n('Dedup') == 'TRUE'),
+        ('ret', 'Retire by age', 'dev', retire == 'by_age'),
+        ('retu', 'Retire unreferenced', 'def', retire == 'unreferenced'),
+    ]
+    edges = [('add', 'ext'), ('ext', 'keys'), ('keys', 'files'), ('ext', 'per'), ('per', 'keys'), ('ff', 'files'),
+             ('atom', 'files'), ('inpl', 'files'), ('guard', 'files'), ('fail', 'ext'), ('crash', 'ext'),
+             ('files', 'put'), ('loss', 'put'), ('put', 'gcr'), ('files', 'gce'), ('dedup', 'add'), ('files', 'ret'), ('files', 'retu')]
+    return nodes, edges
+
 FLOW = {'PoS': pos_flow, 'Econ': econ_flow, 'EconPoS': econpos_flow, 'Restore': restore_flow,
-        'Replicas': replicas_flow, 'Sybil': sybil_flow}
+        'Replicas': replicas_flow, 'Sybil': sybil_flow, 'Commit': commit_flow}
 COLOR = {('core', True): '#DDEEFF', ('dev', True): '#FFB3B3', ('def', True): '#BBEEBB'}
 OFF = '#F2F2F2'
 
@@ -191,7 +220,7 @@ def behaviour(module, c):
     on = [l.split('\\n')[0] for _, l, k, o in nodes if k in ('dev', 'def') and o]
     return ', '.join(on) if on else 'honest'
 
-blocks = {d + '_configs': [] for d in ('pos', 'econ')}
+blocks = {d + '_configs': [] for d in ('pos', 'econ', 'commit')}
 overview_rows = {g: [] for g in blocks}
 stale = []
 for g in blocks:

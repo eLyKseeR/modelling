@@ -1,0 +1,47 @@
+@startuml Commit overview
+title Commit.tla: what is durable, and when
+left to right direction
+rectangle "Writer (memory)\nopen assembly, keys,\nfile metadata" as mem
+database "local chunk directory" as chunks
+database "relkeys" as keys
+database "relfiles\n(activates a version)" as files
+database "sinks" as sinks
+mem --> chunks : 1. extract\n(chunk by chunk)
+mem --> keys : 2. keys
+mem --> files : 3. file metadata
+chunks --> sinks : 4. distribute, each sink\nits share (separate run)
+note bottom of mem : lost in a crash
+note bottom of files : restorable only if every\nreferenced assembly has\nits key and its chunks
+@enduml
+
+@startuml Commit write path
+title Write path of a backup run (recommended order)
+actor "lxr_backup" as W
+database "local chunks" as C
+database relkeys as K
+database relfiles as F
+participant "lxr_distribute" as D
+database sinks as S
+loop each full assembly, and the last one at close
+  W -> C : write the chunks
+  alt all chunks written
+    W -> K : persist the key
+  else a write failed
+    W -> W : give the assembly up
+  end
+end
+loop each file
+  alt every referenced assembly has key and chunks
+    W -> F : replace atomically (new version active)
+  else
+    W -> W : keep the previous version, report
+  end
+end
+D -> C : read
+D -> S : PUT to each sink its share,\nnever all chunks of an assembly
+D -> C : remove local chunks, only after R copies
+opt a sink is lost
+  D -> S : copy its share to sinks\nthat lack those chunks
+end
+note over K, S : Stored(a): key durable and every chunk on R sinks
+@enduml

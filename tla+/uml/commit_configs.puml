@@ -1,0 +1,1239 @@
+@startuml overview
+title commit: configurations and results
+note as N
+|= config |= module |= modelled behaviour |= result |
+| Commit_atomic | Commit | Persist key, Atomic commit, Overwrite in place, Crash + restart | <color:green>all hold</color> |
+| Commit_dedup | Commit | Crash + restart, Dedup | <color:green>all hold</color> |
+| Commit_dedup_big | Commit | Crash + restart, Dedup | <color:green>all hold</color> |
+| Commit_dedup_retire_refs | Commit | Crash + restart, Dedup, Retire unreferenced | <color:green>all hold</color> |
+| Commit_dist_fail | Commit | Guard references, Chunk write fails, Crash + restart, Distribute, Remove local chunks | <color:green>all hold</color> |
+| Commit_dist_lag | Commit | Crash + restart, Distribute, Remove local chunks | <color:green>all hold</color> |
+| Commit_dist_lag_big | Commit | Crash + restart, Distribute, Remove local chunks | <color:green>all hold</color> |
+| Commit_dist_loss | Commit | Crash + restart, Distribute, Sink lost, Remove local chunks | <color:green>all hold</color> |
+| Commit_failextract_guard | Commit | Guard references, Chunk write fails, Crash + restart | <color:green>all hold</color> |
+| Commit_failextract_guard_big | Commit | Guard references, Chunk write fails, Crash + restart | <color:green>all hold</color> |
+| Commit_keys_per_assembly | Commit | Persist key, Crash + restart | <color:green>all hold</color> |
+| Commit_keys_per_assembly_big | Commit | Persist key, Crash + restart | <color:green>all hold</color> |
+| Commit_keysfirst | Commit | Crash + restart | <color:green>all hold</color> |
+| Commit_keysfirst_big | Commit | Crash + restart | <color:green>all hold</color> |
+| Commit_rsdesign | Commit | Persist key, Guard references, Chunk write fails, Crash + restart | <color:green>all hold</color> |
+| Commit_dedup_retire | Commit | Crash + restart, Dedup, Retire by age | <color:red>violates DedupRefsLive</color> |
+| Commit_dist_loss_full | Commit | Crash + restart, Distribute, Sink lost, Remove local chunks | <color:red>violates NoSinkComplete</color> |
+| Commit_failextract | Commit | Chunk write fails, Crash + restart | <color:red>violates ActiveRestorable</color> |
+| Commit_filesfirst | Commit | Files before keys, Crash + restart | <color:red>violates KeyBeforeRef</color> |
+| Commit_gc_eager | Commit | Crash + restart, Distribute, Remove local chunks | <color:red>violates NeverLoseLastCopy</color> |
+| Commit_inplace | Commit | Overwrite in place, Crash + restart | <color:red>violates PrevVersionIntact</color> |
+| Commit_inplace_torn | Commit | Overwrite in place, Crash + restart | <color:red>violates NoTornActive</color> |
+| Commit_keys_at_end | Commit | Crash + restart | <color:red>violates OrphanBound1</color> |
+end note
+@enduml
+
+@startuml Commit_atomic
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_atomic  (Commit.tla) - all checks must hold
+header one commit for keys and metadata, keys also persisted per assembly
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly" as per #BBEEBB
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files" as atom #BBEEBB
+rectangle "Overwrite in place" as inpl #FFB3B3
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext --> per
+per --> keys
+ff ..> files
+atom --> files
+inpl --> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | OrphanBound1 | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dedup
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dedup  (Commit.tla) - all checks must hold
+header two runs with deduplication: old references are carried forward
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | DedupRefsLive | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dedup_big
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dedup_big  (Commit.tla) - all checks must hold
+header dedup with two blocks per file and two per assembly
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | DedupRefsLive | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dedup_retire_refs
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dedup_retire_refs  (Commit.tla) - all checks must hold
+header retire only assemblies that no active metadata references
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced" as retu #BBEEBB
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files ..> ret
+files --> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | DedupRefsLive | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dist_fail
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dist_fail  (Commit.tla) - all checks must hold
+header dist_lag with a failing chunk write (guarded)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable" as guard #BBEEBB
+rectangle "Chunk write fails\nMaxFails=1" as fail #FFB3B3
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies" as gcr #BBEEBB
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard --> files
+fail --> ext
+crash --> ext
+files --> put
+loss ..> put
+put --> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoSinkComplete | <color:green><b>holds</b></color> |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+| property | StoredStable | <color:green><b>holds</b></color> |
+| property | Replicated | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dist_lag
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dist_lag  (Commit.tla) - all checks must hold
+header activation before replication; local chunks removed only after R sink copies
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies" as gcr #BBEEBB
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files --> put
+loss ..> put
+put --> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoSinkComplete | <color:green><b>holds</b></color> |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+| property | StoredStable | <color:green><b>holds</b></color> |
+| property | Replicated | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dist_lag_big
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dist_lag_big  (Commit.tla) - all checks must hold
+header dist_lag with two files, so a run distributes two assemblies
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies" as gcr #BBEEBB
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files --> put
+loss ..> put
+put --> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoSinkComplete | <color:green><b>holds</b></color> |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+| property | StoredStable | <color:green><b>holds</b></color> |
+| property | Replicated | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dist_loss
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dist_loss  (Commit.tla) - all checks must hold
+header one sink is lost for good; its share moves to the others and is copied again
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=1, share reassigned" as loss #FFB3B3
+rectangle "Remove local chunks\nafter R copies" as gcr #BBEEBB
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files --> put
+loss --> put
+put --> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+| property | Replicated | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_failextract_guard
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_failextract_guard  (Commit.tla) - all checks must hold
+header a chunk write fails; only references with durable key and chunks are committed
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable" as guard #BBEEBB
+rectangle "Chunk write fails\nMaxFails=1" as fail #FFB3B3
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard --> files
+fail --> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_failextract_guard_big
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_failextract_guard_big  (Commit.tla) - all checks must hold
+header failextract_guard at 3 files
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable" as guard #BBEEBB
+rectangle "Chunk write fails\nMaxFails=1" as fail #FFB3B3
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard --> files
+fail --> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_keys_per_assembly
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_keys_per_assembly  (Commit.tla) - all checks must hold
+header key persisted right after its chunks: a crash orphans at most one assembly
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly" as per #BBEEBB
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext --> per
+per --> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | OrphanBound1 | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_keys_per_assembly_big
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_keys_per_assembly_big  (Commit.tla) - all checks must hold
+header keys_per_assembly at 3 files and 2 crashes
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly" as per #BBEEBB
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=2" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext --> per
+per --> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | OrphanBound1 | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_keysfirst
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_keysfirst  (Commit.tla) - all checks must hold
+header today, ml: keys before file metadata, files replaced atomically, one crash
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_keysfirst_big
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_keysfirst_big  (Commit.tla) - all checks must hold
+header keysfirst at 3 files and 2 crashes
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=2" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_rsdesign
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_rsdesign  (Commit.tla) - all checks must hold
+header recommended for elykseer-rs: keys first and per assembly, atomic replace, guarded references; crash and chunk write failure
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly" as per #BBEEBB
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable" as guard #BBEEBB
+rectangle "Chunk write fails\nMaxFails=1" as fail #FFB3B3
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext --> per
+per --> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard --> files
+fail --> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dedup_retire
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dedup_retire  (Commit.tla) - negative test: a violation is expected
+header retire assemblies older than the last run: a carried reference dies (violation expected)
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age" as ret #FFB3B3
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files --> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | DedupRefsLive | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_dist_loss_full
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_dist_loss_full  (Commit.tla) - negative test: a violation is expected
+header after a lost sink the repair leaves a sink with all chunks (violation expected)
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=1, share reassigned" as loss #FFB3B3
+rectangle "Remove local chunks\nafter R copies" as gcr #BBEEBB
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files --> put
+loss --> put
+put --> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoSinkComplete | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_failextract
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_failextract  (Commit.tla) - negative test: a violation is expected
+header a chunk write fails and the metadata is committed anyway (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=1" as fail #FFB3B3
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail --> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | ActiveRestorable | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_filesfirst
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_filesfirst  (Commit.tla) - negative test: a violation is expected
+header file metadata before keys: a reference without a key (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys" as ff #FFB3B3
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff --> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | KeyBeforeRef | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_gc_eager
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_gc_eager  (Commit.tla) - negative test: a violation is expected
+header local chunks removed as soon as the metadata is active (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=3, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 2 of 3 chunks per sink" as put #BBEEBB
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly" as gce #FFB3B3
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files --> put
+loss ..> put
+put ..> gcr
+files --> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NeverLoseLastCopy | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_inplace
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_inplace  (Commit.tla) - negative test: a violation is expected
+header today, rs: metadata overwritten in place, the previous version is lost (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place" as inpl #FFB3B3
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl --> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| property | PrevVersionIntact | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_inplace_torn
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_inplace_torn  (Commit.tla) - negative test: a violation is expected
+header in place and a crash during the write: half-written metadata stays (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place" as inpl #FFB3B3
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl --> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoTornActive | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_keys_at_end
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_keys_at_end  (Commit.tla) - negative test: a violation is expected
+header keys committed at the end of the run: a crash orphans every extracted assembly (violation expected)
+rectangle "Add blocks\nK=2 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup ..> add
+files ..> ret
+files ..> retu
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | OrphanBound1 | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml

@@ -14,6 +14,8 @@ This repository contains models of the processes and data relations in [eLyKseeR
 
 ## [06 Distribution](./06-Distribution.md)
 
+## [07 Commit](./07-Commit.md)
+
 ## Status
 
 The model reflects [elykseer-ml](https://github.com/eLyKseeR) v0.10.3 including the move of the _Distribution_ into Rocq (commit f42b221, 2026-11-13). The _Snapshot_ is part of the model but still planned.

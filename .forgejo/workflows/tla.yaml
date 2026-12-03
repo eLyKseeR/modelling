@@ -11,7 +11,7 @@ on:
       - 'tla+/gen_uml.py'
       - 'tla+/uml/**'
       - 'tla+/ext/**'
-      - '.forgejo/workflows/tla.yml'
+      - '.forgejo/workflows/tla.yaml'
   pull_request:
     paths:
       - 'tla+/**/*.tla'
@@ -20,7 +20,7 @@ on:
       - 'tla+/gen_uml.py'
       - 'tla+/uml/**'
       - 'tla+/ext/**'
-      - '.forgejo/workflows/tla.yml'
+      - '.forgejo/workflows/tla.yaml'
 
 jobs:
   tlc:
@@ -32,7 +32,7 @@ jobs:
         password: ${{ secrets.PAT }}
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: https://code.sbclab.net/actions/forgejo_checkout@v4
         with:
           lfs: false
           token: ${{ secrets.PAT }}

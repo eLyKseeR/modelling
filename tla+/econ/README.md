@@ -31,6 +31,8 @@ The configs have three requests and funds for two (`WriterInit = 250`, `Price = 
 
 Checked: `Conservation` (incl. parked, withdrawn, burned), `EscrowExact`, `BrokerIncome`, `SpIncome`, `PaidOnlyWithProof`, `RefundOnFail`, `NoBurn`; liveness `Settled`, `Claimed`.
 
+`Pay` assumes that something is stored; the model has no such condition. [`../commit`](../commit/README.md#interface-to-the-economic-model) defines the point from which it may start: `Stored(a)`, the key of the assembly is durable and every chunk is on `R` sinks.
+
 | config | result |
 |---|---|
 | `Econ` | all hold |

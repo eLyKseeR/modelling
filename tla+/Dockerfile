@@ -1,4 +1,4 @@
-# CI image for the TLA+ model checks (.forgejo/workflows/tla.yml).
+# CI image for the TLA+ model checks (.forgejo/workflows/tla.yaml).
 # node: the workflow actions (actions/checkout) run on node; the rest is what `make all` needs.
 # The TLC jar is not in the image: it comes from git LFS (ext/tla2tools.jar).
 #
