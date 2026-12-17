@@ -209,9 +209,9 @@ Spec == Init /\ [][Next]_vars
 \* the broker never accepts a relayed (facade) response
 NoFalseProof == cheated = {}
 
-\* a proof implies every chunk was answered, and by a holder of the data
+\* a proof implies every chunk was answered, by a holder of the data, and the holder keeps every byte range
 \* (a drop after the answer is allowed: the proof states the past period)
-ProofSound == closed /\ proof => Answered = Chunks /\ cheated = {}
+ProofSound == closed /\ proof => Answered = Chunks /\ cheated = {} /\ HeldRanges = Ranges
 
 \* reputation above threshold. Holds for a fast SP keeping all chunks.
 RepAboveThreshold == rep >= Thr

@@ -1,0 +1,121 @@
+@startuml overview
+title snapshot: configurations and results
+note as N
+|= config |= module |= modelled behaviour |= result |
+| Snapshot | Snapshot | ONE commit, A second run at the same time, A file cannot be read, Crash of a run, Retire unreferenced assemblies | <color:green>all hold</color> |
+| Snapshot_retire | Snapshot | ONE commit, A second run at the same time, A file cannot be read, Crash of a run, Retire what the head | <color:red>violates SnapshotRestorable</color> |
+| Snapshot_split_commit | Snapshot | Two commits, A second run at the same time, A file cannot be read, Crash of a run, Retire unreferenced assemblies | <color:red>violates MountConsistent</color> |
+end note
+@enduml
+
+@startuml Snapshot
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Snapshot  (Snapshot.tla) - all checks must hold
+header two overlapping runs, one commit per run, retirement of unreferenced assemblies: all hold
+rectangle "Files change\nMaxEdits=2" as edit #DDEEFF
+rectangle "Scan\nlisting of what is seen" as scan #DDEEFF
+rectangle "Upload assemblies\nkey and chunks durable" as up #DDEEFF
+rectangle "ONE commit\nlisting changes + relations" as one #BBEEBB
+rectangle "Two commits\nlisting, then relations\n(off)" as two #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot at the head\nof this moment" as snap #DDEEFF
+rectangle "Mount reads one snapshot" as mount #DDEEFF
+rectangle "A second run at the same time\nRuns={a, b}" as two_runs #FFB3B3
+rectangle "A file cannot be read\nits entry is kept" as fail #FFB3B3
+rectangle "Crash of a run\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Retire unreferenced assemblies\nno snapshot names them" as retu #BBEEBB
+rectangle "Retire what the head\nno longer names\n(off)" as reth #F2F2F2;line.dotted;line:grey
+edit --> scan
+scan --> up
+up --> one
+up ..> two
+one --> snap
+two ..> snap
+snap --> mount
+two_runs --> snap
+fail --> scan
+crash --> up
+snap --> retu
+snap ..> reth
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | MountConsistent | <color:green><b>holds</b></color> |
+| invariant | SnapshotRestorable | <color:green><b>holds</b></color> |
+| invariant | HeadRelated | <color:green><b>holds</b></color> |
+| property | SnapshotsStay | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Snapshot_retire
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Snapshot_retire  (Snapshot.tla) - negative test: a violation is expected
+header retiring what the head no longer names breaks an older snapshot (violation expected)
+rectangle "Files change\nMaxEdits=2" as edit #DDEEFF
+rectangle "Scan\nlisting of what is seen" as scan #DDEEFF
+rectangle "Upload assemblies\nkey and chunks durable" as up #DDEEFF
+rectangle "ONE commit\nlisting changes + relations" as one #BBEEBB
+rectangle "Two commits\nlisting, then relations\n(off)" as two #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot at the head\nof this moment" as snap #DDEEFF
+rectangle "Mount reads one snapshot" as mount #DDEEFF
+rectangle "A second run at the same time\nRuns={a, b}" as two_runs #FFB3B3
+rectangle "A file cannot be read\nits entry is kept" as fail #FFB3B3
+rectangle "Crash of a run\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Retire unreferenced assemblies\nno snapshot names them\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire what the head\nno longer names" as reth #FFB3B3
+edit --> scan
+scan --> up
+up --> one
+up ..> two
+one --> snap
+two ..> snap
+snap --> mount
+two_runs --> snap
+fail --> scan
+crash --> up
+snap ..> retu
+snap --> reth
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | SnapshotRestorable | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Snapshot_split_commit
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Snapshot_split_commit  (Snapshot.tla) - negative test: a violation is expected
+header listing and relations in two commits: the snapshot of the other run lands between them (violation expected)
+rectangle "Files change\nMaxEdits=2" as edit #DDEEFF
+rectangle "Scan\nlisting of what is seen" as scan #DDEEFF
+rectangle "Upload assemblies\nkey and chunks durable" as up #DDEEFF
+rectangle "ONE commit\nlisting changes + relations\n(off)" as one #F2F2F2;line.dotted;line:grey
+rectangle "Two commits\nlisting, then relations" as two #FFB3B3
+rectangle "Snapshot at the head\nof this moment" as snap #DDEEFF
+rectangle "Mount reads one snapshot" as mount #DDEEFF
+rectangle "A second run at the same time\nRuns={a, b}" as two_runs #FFB3B3
+rectangle "A file cannot be read\nits entry is kept" as fail #FFB3B3
+rectangle "Crash of a run\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Retire unreferenced assemblies\nno snapshot names them" as retu #BBEEBB
+rectangle "Retire what the head\nno longer names\n(off)" as reth #F2F2F2;line.dotted;line:grey
+edit --> scan
+scan --> up
+up ..> one
+up --> two
+one ..> snap
+two --> snap
+snap --> mount
+two_runs --> snap
+fail --> scan
+crash --> up
+snap --> retu
+snap ..> reth
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | MountConsistent | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml

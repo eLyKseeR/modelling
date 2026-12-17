@@ -35,7 +35,8 @@ CONSTANTS Files, Initial,
           Distribute,  \* "none" | "after_commit"
           LocalGC,     \* "never" | "after_r_replicas" | "eager"
           Dedup,       \* an unchanged block keeps its old reference
-          Retire       \* "never" | "by_age" | "unreferenced"
+          Retire,      \* "never" | "by_age" | "unreferenced" | "unreferenced_snaps"
+          Snapshots    \* a snapshot of the active versions after every complete commit (0.12)
 
 ASSUME Initial \subseteq Files /\ NB \in Nat \ {0} /\ K \in Nat \ {0} /\ NC \in Nat \ {0}
 ASSUME R \in Nat \ {0} /\ R <= Cardinality(Sinks) /\ Runs \in Nat \ {0}
@@ -48,11 +49,12 @@ ASSUME WriteMode \in {"atomic_replace", "in_place"}
 ASSUME GuardRefs \in BOOLEAN /\ FailExtract \in BOOLEAN /\ Dedup \in BOOLEAN
 ASSUME Distribute \in {"none", "after_commit"}
 ASSUME LocalGC \in {"never", "after_r_replicas", "eager"}
-ASSUME Retire \in {"never", "by_age", "unreferenced"}
+ASSUME Retire \in {"never", "by_age", "unreferenced", "unreferenced_snaps"}
+ASSUME Snapshots \in BOOLEAN
 
 VARIABLES
   \* volatile: lost in a crash
-  phase,      \* "run" | "closing" | "commit" | "done" | "down"
+  phase,      \* "run" | "closing" | "commit" | "snap" | "done" | "down"
   todo,       \* files of this run not yet read completely
   cur,        \* file being read, or NoFile
   memRefs,    \* file -> references collected in this run
@@ -77,6 +79,7 @@ VARIABLES
   born,       \* assembly -> version of the run that created it
   nA,         \* assembly ids used
   runs,       \* complete runs
+  snaps,      \* the snapshots: the metadata of all files at the end of a run (branch at the head)
   crashes, fails
 
 volatile == <<phase, todo, cur, memRefs, wAid, wFill, extracting, pending, kMem,
@@ -86,7 +89,7 @@ durable  == <<chunksDisk, localGone, keysDB, filesDB, torn, sinkHas, born, nA,
               runs, crashes, fails, placement>>
 vars == <<phase, todo, cur, memRefs, wAid, wFill, extracting, pending, kMem,
           keysDone, handled, skipped, writing, chunksDisk, localGone, keysDB,
-          filesDB, torn, sinkHas, born, nA, runs, crashes, fails, share, dead>>
+          filesDB, torn, sinkHas, born, nA, runs, snaps, crashes, fails, share, dead>>
 
 NoFile == "nofile"
 Aids == 1..NAids
@@ -112,6 +115,8 @@ Stored(a) == a \in keysDB /\ Spread(a)
 AidsOf(refs) == {refs[i].a : i \in DOMAIN refs}
 Active(f) == filesDB[f].v > 0 /\ f \notin torn
 Referenced == UNION {AidsOf(filesDB[f].refs) : f \in {g \in Files : Active(g)}}
+\* what the snapshots reference
+SnapReferenced == UNION {AidsOf(s[f].refs) : s \in snaps, f \in Files}
 Restorable(f) == Active(f) /\ \A a \in AidsOf(filesDB[f].refs) : Live(a)
 
 ----------------------------------------------------------------------
@@ -121,6 +126,10 @@ FreshRun == /\ todo' = Files /\ cur' = NoFile
             /\ kMem' = {} /\ keysDone' = FALSE /\ handled' = {} /\ skipped' = {}
             /\ writing' = NoFile
 
+InitFiles == [f \in Files |->
+        IF f \in Initial THEN [v |-> 1, refs |-> [i \in 1..NB |-> [a |-> 1, d |-> FALSE]]]
+        ELSE Absent]
+
 Init ==
   /\ phase = "run" /\ todo = Files /\ cur = NoFile
   /\ memRefs = [f \in Files |-> <<>>]
@@ -129,9 +138,8 @@ Init ==
   /\ chunksDisk = [a \in Aids |-> IF a = 1 /\ Initial # {} THEN NC ELSE 0]
   /\ localGone = {}
   /\ keysDB = IF Initial # {} THEN {1} ELSE {}
-  /\ filesDB = [f \in Files |->
-        IF f \in Initial THEN [v |-> 1, refs |-> [i \in 1..NB |-> [a |-> 1, d |-> FALSE]]]
-        ELSE Absent]
+  /\ filesDB = InitFiles
+  /\ snaps = IF Snapshots /\ Initial # {} THEN {InitFiles} ELSE {}      \* the earlier backup had one
   /\ torn = {}
   /\ sinkHas = [s \in Sinks |-> {}]
   /\ born = [a \in Aids |-> IF a = 1 /\ Initial # {} THEN 1 ELSE 0]
@@ -140,7 +148,8 @@ Init ==
   /\ share = FirstShare /\ dead = {}
 
 TypeOK ==
-  /\ phase \in {"run", "closing", "commit", "done", "down"}
+  /\ phase \in {"run", "closing", "commit", "snap", "done", "down"}
+  /\ snaps \subseteq [Files -> [v : 0..(Runs + 1), refs : Refs]]
   /\ todo \subseteq Files /\ cur \in Files \cup {NoFile}
   /\ memRefs \in [Files -> Refs]
   /\ wAid \in 0..NAids /\ wFill \in 0..K /\ extracting \in BOOLEAN /\ pending \in 0..NAids
@@ -303,7 +312,7 @@ CommitAtomic ==
 
 Finish ==
   /\ phase = "commit" /\ keysDone /\ handled = Files
-  /\ phase' = "done"
+  /\ phase' = IF Snapshots THEN "snap" ELSE "done"
   /\ runs' = IF skipped = {} THEN runs + 1 ELSE runs
   /\ UNCHANGED <<todo, cur, memRefs, wAid, wFill, extracting, pending, kMem,
                  keysDone, handled, skipped, writing, chunksDisk, localGone,
@@ -360,6 +369,7 @@ RetireAid(a) ==
   /\ phase = "done" /\ a \in keysDB
   /\ \/ Retire = "by_age" /\ born[a] < runs + 1       \* older than the last complete run
      \/ Retire = "unreferenced" /\ a \notin Referenced
+     \/ Retire = "unreferenced_snaps" /\ a \notin Referenced /\ a \notin SnapReferenced
   /\ keysDB' = keysDB \ {a} /\ localGone' = localGone \cup {a}
   /\ sinkHas' = [s \in Sinks |-> {x \in sinkHas[s] : x[1] # a}]
   /\ UNCHANGED <<volatile, chunksDisk, filesDB, torn, born, nA, runs, crashes, fails,
@@ -383,10 +393,28 @@ Progress ==
 \* the end: no deadlock report for it
 Terminated == phase = "done" /\ runs = Runs /\ UNCHANGED vars
 
-Next == Progress \/ Crash \/ ExtractFail \/ (\E s \in Sinks : SinkLoss(s)) \/ Terminated
+\* ---- Relfiles.snapshot: a branch at the head, after the commit of the metadata
+TakeSnap ==
+  /\ phase = "snap"
+  /\ snaps' = snaps \cup {filesDB} /\ phase' = "done"
+  /\ UNCHANGED <<todo, cur, memRefs, wAid, wFill, extracting, pending, kMem, keysDone,
+                 handled, skipped, writing, durable>>
+
+\* a crash after the commit and before the branch: this run has no snapshot
+SnapCrash ==
+  /\ phase = "snap" /\ crashes < MaxCrashes
+  /\ crashes' = crashes + 1 /\ phase' = "done"
+  /\ UNCHANGED <<todo, cur, memRefs, wAid, wFill, extracting, pending, kMem, keysDone,
+                 handled, skipped, writing, chunksDisk, localGone, keysDB, filesDB, torn,
+                 sinkHas, born, nA, runs, fails, placement>>
+
+Steps == Progress \/ SnapCrash \/ Crash \/ ExtractFail \/ (\E s \in Sinks : SinkLoss(s)) \/ Terminated
+
+\* the other actions leave the snapshots alone
+Next == (Steps /\ UNCHANGED snaps) \/ TakeSnap
 
 \* no state repeats except by stuttering, so one fairness condition is enough
-Spec == Init /\ [][Next]_vars /\ WF_vars(Progress)
+Spec == Init /\ [][Next]_vars /\ WF_vars((Progress /\ UNCHANGED snaps) \/ TakeSnap)
 
 ----------------------------------------------------------------------
 \* every active reference has its key
@@ -422,4 +450,8 @@ Converges == <>[](\A f \in Files : filesDB[f].v = Runs + 1 /\ Restorable(f))
 
 \* in the end every referenced assembly is stored
 Replicated == <>[](\A a \in Referenced : Stored(a))
+\* every file of a snapshot is restorable: the keys and chunks of what it references are there
+\* (retention must look at the snapshots, not only at the active metadata)
+SnapshotsRestorable ==
+  \A s \in snaps, f \in Files : s[f].v > 0 => \A a \in AidsOf(s[f].refs) : Live(a)
 =============================================================================

@@ -1,0 +1,311 @@
+@startuml overview
+title transfer: configurations and results
+note as N
+|= config |= module |= modelled behaviour |= result |
+| Fetch | Fetch | Announce the assembly, Part file per run and sink, Transient failure, Damaged sink, Damaged chunk file at the start, Crash of a fetch | <color:green>all hold</color> |
+| Fetch_missing | Fetch | Announce the assembly, Part file per run and sink, Damaged sink, Sink down, Crash of a fetch | <color:green>all hold</color> |
+| Fetch_no_announce | Fetch | Read before the announcement, Part file per run and sink, Transient failure, Damaged sink, Damaged chunk file at the start, Crash of a fetch | <color:red>violates NoFalseMiss</color> |
+| Fetch_shared_part | Fetch | Announce the assembly, One part file for all runs, Transient failure, Damaged sink, Damaged chunk file at the start, Crash of a fetch | <color:red>violates OneWriter</color> |
+| Challenge | Challenge | Store first, then send, Crash | <color:green>all hold</color> |
+| Challenge_put_overlap | Challenge | Store first, then send, A PUT while an audit holds a challenge, Crash | <color:red>violates LastGrows</color> |
+| Challenge_send_first | Challenge | Send first, then store, Crash | <color:red>violates UnusedUnsent</color> |
+| Challenge_two_audits | Challenge | Store first, then send, Two audits at the same time, Crash | <color:red>violates NeverSentTwice</color> |
+end note
+@enduml
+
+@startuml Fetch
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Fetch  (Fetch.tla) - all checks must hold
+header a damaged chunk file, a damaged sink and a good one, hedged, one transient failure, one crash: all hold
+rectangle "Announce the assembly\nSourcing.on_demand" as ann #BBEEBB
+rectangle "Cache reads\nthe hook fetches what was announced" as read #DDEEFF
+rectangle "Read before the announcement\nthe hook fetches nothing\n(off)" as early #F2F2F2;line.dotted;line:grey
+rectangle "Start a transfer\nhedge: a second sink after a delay" as start #DDEEFF
+rectangle "Part file per run and sink" as part #BBEEBB
+rectangle "One part file for all runs\n(1 processes)\n(off)" as shared #F2F2F2;line.dotted;line:grey
+rectangle "Verify against the recorded hash" as verify #DDEEFF
+rectangle "Install: rename, atomic\na damaged chunk is renamed *.corrupt" as inst #DDEEFF
+rectangle "First ok cancels the other transfer" as cancel #DDEEFF
+rectangle "Transient failure\nretry, MaxAttempts=2" as retry #FFB3B3
+rectangle "Damaged sink\nBadSinks={s1}" as bad #FFB3B3
+rectangle "Sink down\nDownSinks={}\n(off)" as down #F2F2F2;line.dotted;line:grey
+rectangle "Damaged chunk file at the start" as local #FFB3B3
+rectangle "Crash of a fetch\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Missing\nthe retries ran out" as miss #DDEEFF
+ann --> read
+early ..> read
+read --> start
+part --> start
+shared ..> start
+start --> verify
+verify --> inst
+inst --> cancel
+retry --> start
+bad --> verify
+down ..> start
+local --> inst
+crash --> start
+start --> miss
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | InstalledVerified | <color:green><b>holds</b></color> |
+| invariant | OneWriter | <color:green><b>holds</b></color> |
+| invariant | NoFalseMiss | <color:green><b>holds</b></color> |
+| property | Resolved | <color:green><b>holds</b></color> |
+| property | Installed | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Fetch_missing
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Fetch_missing  (Fetch.tla) - all checks must hold
+header no sink can give the chunk (one damaged, one down): reported missing once the retries run out: all hold
+rectangle "Announce the assembly\nSourcing.on_demand" as ann #BBEEBB
+rectangle "Cache reads\nthe hook fetches what was announced" as read #DDEEFF
+rectangle "Read before the announcement\nthe hook fetches nothing\n(off)" as early #F2F2F2;line.dotted;line:grey
+rectangle "Start a transfer\nhedge: a second sink after a delay" as start #DDEEFF
+rectangle "Part file per run and sink" as part #BBEEBB
+rectangle "One part file for all runs\n(1 processes)\n(off)" as shared #F2F2F2;line.dotted;line:grey
+rectangle "Verify against the recorded hash" as verify #DDEEFF
+rectangle "Install: rename, atomic\na damaged chunk is renamed *.corrupt" as inst #DDEEFF
+rectangle "First ok cancels the other transfer" as cancel #DDEEFF
+rectangle "Transient failure\nretry, MaxAttempts=2\n(off)" as retry #F2F2F2;line.dotted;line:grey
+rectangle "Damaged sink\nBadSinks={s1}" as bad #FFB3B3
+rectangle "Sink down\nDownSinks={s2}" as down #FFB3B3
+rectangle "Damaged chunk file at the start\n(off)" as local #F2F2F2;line.dotted;line:grey
+rectangle "Crash of a fetch\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Missing\nthe retries ran out" as miss #DDEEFF
+ann --> read
+early ..> read
+read --> start
+part --> start
+shared ..> start
+start --> verify
+verify --> inst
+inst --> cancel
+retry ..> start
+bad --> verify
+down --> start
+local ..> inst
+crash --> start
+start --> miss
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | InstalledVerified | <color:green><b>holds</b></color> |
+| invariant | OneWriter | <color:green><b>holds</b></color> |
+| invariant | NoFalseMiss | <color:green><b>holds</b></color> |
+| property | Resolved | <color:green><b>holds</b></color> |
+| property | Installed | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Fetch_no_announce
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Fetch_no_announce  (Fetch.tla) - negative test: a violation is expected
+header the cache reads before the assembly is announced: the hook fetches nothing, the read fails although the sinks have the chunk (violation expected)
+rectangle "Announce the assembly\nSourcing.on_demand\n(off)" as ann #F2F2F2;line.dotted;line:grey
+rectangle "Cache reads\nthe hook fetches what was announced" as read #DDEEFF
+rectangle "Read before the announcement\nthe hook fetches nothing" as early #FFB3B3
+rectangle "Start a transfer\nhedge: a second sink after a delay" as start #DDEEFF
+rectangle "Part file per run and sink" as part #BBEEBB
+rectangle "One part file for all runs\n(1 processes)\n(off)" as shared #F2F2F2;line.dotted;line:grey
+rectangle "Verify against the recorded hash" as verify #DDEEFF
+rectangle "Install: rename, atomic\na damaged chunk is renamed *.corrupt" as inst #DDEEFF
+rectangle "First ok cancels the other transfer" as cancel #DDEEFF
+rectangle "Transient failure\nretry, MaxAttempts=2" as retry #FFB3B3
+rectangle "Damaged sink\nBadSinks={s1}" as bad #FFB3B3
+rectangle "Sink down\nDownSinks={}\n(off)" as down #F2F2F2;line.dotted;line:grey
+rectangle "Damaged chunk file at the start" as local #FFB3B3
+rectangle "Crash of a fetch\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Missing\nthe retries ran out" as miss #DDEEFF
+ann ..> read
+early --> read
+read --> start
+part --> start
+shared ..> start
+start --> verify
+verify --> inst
+inst --> cancel
+retry --> start
+bad --> verify
+down ..> start
+local --> inst
+crash --> start
+start --> miss
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoFalseMiss | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Fetch_shared_part
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Fetch_shared_part  (Fetch.tla) - negative test: a violation is expected
+header two processes fetch the same chunk and the part file has no tag of the run: two writers (violation expected)
+rectangle "Announce the assembly\nSourcing.on_demand" as ann #BBEEBB
+rectangle "Cache reads\nthe hook fetches what was announced" as read #DDEEFF
+rectangle "Read before the announcement\nthe hook fetches nothing\n(off)" as early #F2F2F2;line.dotted;line:grey
+rectangle "Start a transfer\nhedge: a second sink after a delay" as start #DDEEFF
+rectangle "Part file per run and sink\n(off)" as part #F2F2F2;line.dotted;line:grey
+rectangle "One part file for all runs\n(2 processes)" as shared #FFB3B3
+rectangle "Verify against the recorded hash" as verify #DDEEFF
+rectangle "Install: rename, atomic\na damaged chunk is renamed *.corrupt" as inst #DDEEFF
+rectangle "First ok cancels the other transfer" as cancel #DDEEFF
+rectangle "Transient failure\nretry, MaxAttempts=2" as retry #FFB3B3
+rectangle "Damaged sink\nBadSinks={s1}" as bad #FFB3B3
+rectangle "Sink down\nDownSinks={}\n(off)" as down #F2F2F2;line.dotted;line:grey
+rectangle "Damaged chunk file at the start" as local #FFB3B3
+rectangle "Crash of a fetch\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Missing\nthe retries ran out" as miss #DDEEFF
+ann --> read
+early ..> read
+read --> start
+part ..> start
+shared --> start
+start --> verify
+verify --> inst
+inst --> cancel
+retry --> start
+bad --> verify
+down ..> start
+local --> inst
+crash --> start
+start --> miss
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | OneWriter | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Challenge
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Challenge  (Challenge.tla) - all checks must hold
+header one audit takes a challenge, stores the record, then sends it; crashes in between: all hold
+rectangle "Make\nnew numbers after last_challenge\n(lxr_distribute -D PUT)" as make #DDEEFF
+rectangle "Take\nthe audit reads the record,\nremoves one challenge" as take #DDEEFF
+rectangle "Store the record" as store #DDEEFF
+rectangle "Send the challenge\nto the responder" as send #DDEEFF
+rectangle "Store first, then send" as sf #BBEEBB
+rectangle "Send first, then store\n(off)" as nf #F2F2F2;line.dotted;line:grey
+rectangle "Two audits at the same time\n(off)" as two #F2F2F2;line.dotted;line:grey
+rectangle "A PUT while an audit holds a challenge\n(off)" as ov #F2F2F2;line.dotted;line:grey
+rectangle "Crash\nMaxCrashes=2" as crash #FFB3B3
+make --> take
+take --> store
+take --> send
+sf --> store
+nf ..> send
+store --> send
+two ..> take
+ov ..> make
+crash --> store
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | UnusedUnsent | <color:green><b>holds</b></color> |
+| invariant | NeverSentTwice | <color:green><b>holds</b></color> |
+| property | LastGrows | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Challenge_put_overlap
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Challenge_put_overlap  (Challenge.tla) - negative test: a violation is expected
+header a PUT adds challenges while an audit holds the record it read: the audit writes it back and last_challenge goes back (violation expected)
+rectangle "Make\nnew numbers after last_challenge\n(lxr_distribute -D PUT)" as make #DDEEFF
+rectangle "Take\nthe audit reads the record,\nremoves one challenge" as take #DDEEFF
+rectangle "Store the record" as store #DDEEFF
+rectangle "Send the challenge\nto the responder" as send #DDEEFF
+rectangle "Store first, then send" as sf #BBEEBB
+rectangle "Send first, then store\n(off)" as nf #F2F2F2;line.dotted;line:grey
+rectangle "Two audits at the same time\n(off)" as two #F2F2F2;line.dotted;line:grey
+rectangle "A PUT while an audit holds a challenge" as ov #FFB3B3
+rectangle "Crash\nMaxCrashes=2" as crash #FFB3B3
+make --> take
+take --> store
+take --> send
+sf --> store
+nf ..> send
+store --> send
+two ..> take
+ov --> make
+crash --> store
+legend bottom
+|= kind |= name |= TLC result |
+| property | LastGrows | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Challenge_send_first
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Challenge_send_first  (Challenge.tla) - negative test: a violation is expected
+header the challenge is sent before the record is stored: a crash lets the next audit take it again (violation expected)
+rectangle "Make\nnew numbers after last_challenge\n(lxr_distribute -D PUT)" as make #DDEEFF
+rectangle "Take\nthe audit reads the record,\nremoves one challenge" as take #DDEEFF
+rectangle "Store the record" as store #DDEEFF
+rectangle "Send the challenge\nto the responder" as send #DDEEFF
+rectangle "Store first, then send\n(off)" as sf #F2F2F2;line.dotted;line:grey
+rectangle "Send first, then store" as nf #FFB3B3
+rectangle "Two audits at the same time\n(off)" as two #F2F2F2;line.dotted;line:grey
+rectangle "A PUT while an audit holds a challenge\n(off)" as ov #F2F2F2;line.dotted;line:grey
+rectangle "Crash\nMaxCrashes=2" as crash #FFB3B3
+make --> take
+take --> store
+take --> send
+sf ..> store
+nf --> send
+store --> send
+two ..> take
+ov ..> make
+crash --> store
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | UnusedUnsent | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Challenge_two_audits
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Challenge_two_audits  (Challenge.tla) - negative test: a violation is expected
+header two audits at the same time read the same record and send the same challenge (violation expected)
+rectangle "Make\nnew numbers after last_challenge\n(lxr_distribute -D PUT)" as make #DDEEFF
+rectangle "Take\nthe audit reads the record,\nremoves one challenge" as take #DDEEFF
+rectangle "Store the record" as store #DDEEFF
+rectangle "Send the challenge\nto the responder" as send #DDEEFF
+rectangle "Store first, then send" as sf #BBEEBB
+rectangle "Send first, then store\n(off)" as nf #F2F2F2;line.dotted;line:grey
+rectangle "Two audits at the same time" as two #FFB3B3
+rectangle "A PUT while an audit holds a challenge\n(off)" as ov #F2F2F2;line.dotted;line:grey
+rectangle "Crash\nMaxCrashes=2" as crash #FFB3B3
+make --> take
+take --> store
+take --> send
+sf --> store
+nf ..> send
+store --> send
+two --> take
+ov ..> make
+crash --> store
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NeverSentTwice | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml

@@ -1,12 +1,18 @@
 # Commit
 
-The _Commit_ is the order of the durable steps of a backup run: when does a new file version become active, and what survives a crash or a failed write. It is checked with TLA+ in [`tla+/commit`](./tla+/commit/README.md), which also records what `elykseer-ml` and `elykseer-rs` do today.
+The _Commit_ is the order of the durable steps of a backup run: when does a new file version become active, and what survives a crash or a failed write. It is checked with TLA+ in [`tla+/commit`](./tla+/commit/README.md), which also records what `elykseer-ml` (0.12.0) and `elykseer-rs` do today.
 
 ## What makes a version restorable
 
 A file version is active once its metadata is written. It is restorable if every assembly it references has its key and all its chunks, in the local chunk directory or on the sinks. With deduplication a new version also references assemblies of earlier runs.
 
 ![overview](./tla+/out/commit/Commit%20overview.png)
+
+## Snapshots and encrypted entries (0.12)
+
+After the metadata of a run is committed, the run takes a **snapshot**: a branch at the head of the database, a tree that never changes. A mount reads one snapshot. The file metadata and the changes of the directory listings are one commit, so a snapshot never has a listing entry without its relation (checked in [`tla+/snapshot`](./tla+/snapshot/README.md), with a second run at the same time). A snapshot is restorable like a file version: every assembly it references keeps its key and chunks. Retention therefore looks at the snapshots as well: an assembly is retired only if no active metadata and no snapshot references it.
+
+Every entry of the database is encrypted and its name hidden. The keys are in a **keyring** per identity, encrypted to several recipients and signed; a reader accepts only the signer it pinned ([`tla+/keyring`](./tla+/keyring/README.md)). A writer without keys stores nothing. This does not change the order of the steps below.
 
 ## Write path
 
@@ -38,6 +44,7 @@ This needs two things which `lxr_distribute` does not do today:
 | local chunks removed before replication | the only copy is lost | |
 | one sink lost, `R = 2` | none; its share has to be copied again | |
 | assembly retired although a deduplicated version references it | that version is lost | |
+| assembly retired although only an older snapshot references it | that snapshot is not restorable | |
 
 The rules that follow from this are listed in [`tla+/commit`](./tla+/commit/README.md#rules-for-the-write-path).
 

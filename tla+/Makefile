@@ -14,13 +14,13 @@ TLC = java -XX:+UseParallelGC -Djava.io.tmpdir="$$tmp" -cp "$(TLA2TOOLS)" tlc2.T
 # (TLC exit 12 invariant, 13 temporal) of the property it names, the first INVARIANTS entry (else the
 # first PROPERTY entry if it is an action property, or any liveness property), so a broken spec cannot
 # pass by violating TypeOK. Every other cfg must pass.
-CFGS := $(wildcard pos/*.cfg econ/*.cfg commit/*.cfg)
+CFGS := $(wildcard pos/*.cfg econ/*.cfg commit/*.cfg csi/*.cfg keyring/*.cfg snapshot/*.cfg transfer/*.cfg)
 RUNS := $(CFGS:.cfg=.tlc)
 # *_big.cfg: same model at a larger size, minutes each; only in `make big`
 BIG := $(filter %_big.tlc,$(RUNS))
 DEF := $(filter-out $(BIG),$(RUNS))
 
-.PHONY: all big uml-check diagrams pos econ econpos restore replicas sybil commit $(RUNS)
+.PHONY: all big uml-check diagrams pos econ econpos restore replicas sybil commit csi keyring snapshot transfer $(RUNS)
 all: uml-check $(DEF)
 big:      $(BIG)
 pos:      $(filter pos/%,$(DEF))
@@ -30,6 +30,10 @@ restore:  $(filter econ/Restore%,$(DEF))
 replicas: $(filter econ/Replicas%,$(DEF))
 sybil:    $(filter econ/Sybil%,$(DEF))
 commit:   $(filter commit/%,$(DEF))
+csi:      $(filter csi/%,$(DEF))
+keyring:  $(filter keyring/%,$(DEF))
+snapshot: $(filter snapshot/%,$(DEF))
+transfer: $(filter transfer/%,$(DEF))
 
 $(RUNS): %.tlc: %.cfg
 	@cd $(@D) && c=$(basename $(@F)) && m=$${c%%_*} && tmp=$$(mktemp -d) && trap 'rm -rf "$$tmp"' EXIT && \

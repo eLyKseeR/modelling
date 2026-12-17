@@ -1,0 +1,20 @@
+@startuml Keyring overview
+title Keyring.tla: keys of an identity and sealed entries
+left to right direction
+actor "owner" as O
+actor "reader\n(a recipient, pins the signer)" as R
+actor "attacker\n(writes to the database)" as A
+actor "removed recipient" as G
+database "repository database" as DB {
+  rectangle "<id>/keyring/keys\nOpenPGP message: signed by the owner,\nencrypted to the recipients;\nmy_id, kid, data key, name key" as K
+  rectangle "other entries\nAES-GCM under the data key,\npath = additional data" as E
+}
+O --> K : init, set_recipients
+O --> E : seal (needs keys)
+R --> K : load: signer, my_id, kid
+R --> E : read: kid, path
+A --> K : plant (own signer)
+A --> E : move, junk, restore old state
+G ..> E : has seen the data key
+note bottom of E : a sink or anyone with a copy\nsees ciphertext only
+@enduml

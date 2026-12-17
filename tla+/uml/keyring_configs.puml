@@ -1,0 +1,203 @@
+@startuml overview
+title keyring: configurations and results
+note as N
+|= config |= module |= modelled behaviour |= result |
+| Keyring | Keyring | Pinned signer, Path is additional data, Removal: new identity, new keys, Attacker writes to the database | <color:green>all hold</color> |
+| Keyring_moved | Keyring | Pinned signer, Path not authenticated, Removal: new identity, new keys, Attacker writes to the database | <color:red>violates ReadInPlace</color> |
+| Keyring_revoke | Keyring | Pinned signer, Path is additional data, Removal: set_recipients, same keys, Attacker writes to the database | <color:red>violates RemovedCannotRead</color> |
+| Keyring_rollback | Keyring | Pinned signer, Path is additional data, Removal: new identity, new keys, Attacker writes to the database, Attacker restores an older | <color:red>violates ReadFresh</color> |
+| Keyring_unpinned | Keyring | Any signer accepted, Path is additional data, Removal: new identity, new keys, Attacker writes to the database | <color:red>violates NoPlantedKeys</color> |
+end note
+@enduml
+
+@startuml Keyring
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Keyring  (Keyring.tla) - all checks must hold
+header pinned signer, authenticated paths, a removed recipient replaced by a new identity, no rollback: all hold
+rectangle "Owner: init, set_recipients\nkeyring signed, encrypted to the recipients" as own #DDEEFF
+rectangle "Owner seals entries\nAES-GCM, needs loaded keys" as write #DDEEFF
+rectangle "Reader loads the keyring\nmy_id and kid must match" as load #DDEEFF
+rectangle "Reader reads an entry\nkid and path authenticate" as read #DDEEFF
+rectangle "Pinned signer\nonly its signature counts" as pin #BBEEBB
+rectangle "Any signer accepted\n(off)" as unpin #F2F2F2;line.dotted;line:grey
+rectangle "Path is additional data" as aad #BBEEBB
+rectangle "Path not authenticated\n(off)" as noaad #F2F2F2;line.dotted;line:grey
+rectangle "Removal: new identity, new keys" as newid #BBEEBB
+rectangle "Removal: set_recipients, same keys\n(off)" as same #F2F2F2;line.dotted;line:grey
+rectangle "Attacker writes to the database\nplants a keyring, moves, junk\nMaxAttacks=2" as att #FFB3B3
+rectangle "Attacker restores an older\nstate of the database\n(off)" as roll #F2F2F2;line.dotted;line:grey
+own --> load
+own --> write
+load --> read
+write --> read
+pin --> load
+unpin ..> load
+aad --> read
+noaad ..> read
+newid --> own
+same ..> own
+att --> load
+att --> read
+roll ..> read
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | NoPlantedKeys | <color:green><b>holds</b></color> |
+| invariant | KeysOfMyId | <color:green><b>holds</b></color> |
+| invariant | StoredWithKeys | <color:green><b>holds</b></color> |
+| invariant | NoRemovedInKeyring | <color:green><b>holds</b></color> |
+| invariant | RemovedCannotRead | <color:green><b>holds</b></color> |
+| invariant | ReadInPlace | <color:green><b>holds</b></color> |
+| invariant | ReadFresh | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Keyring_moved
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Keyring_moved  (Keyring.tla) - negative test: a violation is expected
+header the path is not authenticated: an entry moved to another path is read (violation expected)
+rectangle "Owner: init, set_recipients\nkeyring signed, encrypted to the recipients" as own #DDEEFF
+rectangle "Owner seals entries\nAES-GCM, needs loaded keys" as write #DDEEFF
+rectangle "Reader loads the keyring\nmy_id and kid must match" as load #DDEEFF
+rectangle "Reader reads an entry\nkid and path authenticate" as read #DDEEFF
+rectangle "Pinned signer\nonly its signature counts" as pin #BBEEBB
+rectangle "Any signer accepted\n(off)" as unpin #F2F2F2;line.dotted;line:grey
+rectangle "Path is additional data\n(off)" as aad #F2F2F2;line.dotted;line:grey
+rectangle "Path not authenticated" as noaad #FFB3B3
+rectangle "Removal: new identity, new keys" as newid #BBEEBB
+rectangle "Removal: set_recipients, same keys\n(off)" as same #F2F2F2;line.dotted;line:grey
+rectangle "Attacker writes to the database\nplants a keyring, moves, junk\nMaxAttacks=2" as att #FFB3B3
+rectangle "Attacker restores an older\nstate of the database\n(off)" as roll #F2F2F2;line.dotted;line:grey
+own --> load
+own --> write
+load --> read
+write --> read
+pin --> load
+unpin ..> load
+aad ..> read
+noaad --> read
+newid --> own
+same ..> own
+att --> load
+att --> read
+roll ..> read
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | ReadInPlace | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Keyring_revoke
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Keyring_revoke  (Keyring.tla) - negative test: a violation is expected
+header set_recipients keeps the data key: the removed recipient still reads what is written later (violation expected)
+rectangle "Owner: init, set_recipients\nkeyring signed, encrypted to the recipients" as own #DDEEFF
+rectangle "Owner seals entries\nAES-GCM, needs loaded keys" as write #DDEEFF
+rectangle "Reader loads the keyring\nmy_id and kid must match" as load #DDEEFF
+rectangle "Reader reads an entry\nkid and path authenticate" as read #DDEEFF
+rectangle "Pinned signer\nonly its signature counts" as pin #BBEEBB
+rectangle "Any signer accepted\n(off)" as unpin #F2F2F2;line.dotted;line:grey
+rectangle "Path is additional data" as aad #BBEEBB
+rectangle "Path not authenticated\n(off)" as noaad #F2F2F2;line.dotted;line:grey
+rectangle "Removal: new identity, new keys\n(off)" as newid #F2F2F2;line.dotted;line:grey
+rectangle "Removal: set_recipients, same keys" as same #FFB3B3
+rectangle "Attacker writes to the database\nplants a keyring, moves, junk\nMaxAttacks=2" as att #FFB3B3
+rectangle "Attacker restores an older\nstate of the database\n(off)" as roll #F2F2F2;line.dotted;line:grey
+own --> load
+own --> write
+load --> read
+write --> read
+pin --> load
+unpin ..> load
+aad --> read
+noaad ..> read
+newid ..> own
+same --> own
+att --> load
+att --> read
+roll ..> read
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | RemovedCannotRead | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Keyring_rollback
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Keyring_rollback  (Keyring.tla) - negative test: a violation is expected
+header the attacker restores an older state of the whole database: not detected (ROADMAP) (violation expected)
+rectangle "Owner: init, set_recipients\nkeyring signed, encrypted to the recipients" as own #DDEEFF
+rectangle "Owner seals entries\nAES-GCM, needs loaded keys" as write #DDEEFF
+rectangle "Reader loads the keyring\nmy_id and kid must match" as load #DDEEFF
+rectangle "Reader reads an entry\nkid and path authenticate" as read #DDEEFF
+rectangle "Pinned signer\nonly its signature counts" as pin #BBEEBB
+rectangle "Any signer accepted\n(off)" as unpin #F2F2F2;line.dotted;line:grey
+rectangle "Path is additional data" as aad #BBEEBB
+rectangle "Path not authenticated\n(off)" as noaad #F2F2F2;line.dotted;line:grey
+rectangle "Removal: new identity, new keys" as newid #BBEEBB
+rectangle "Removal: set_recipients, same keys\n(off)" as same #F2F2F2;line.dotted;line:grey
+rectangle "Attacker writes to the database\nplants a keyring, moves, junk\nMaxAttacks=2" as att #FFB3B3
+rectangle "Attacker restores an older\nstate of the database" as roll #FFB3B3
+own --> load
+own --> write
+load --> read
+write --> read
+pin --> load
+unpin ..> load
+aad --> read
+noaad ..> read
+newid --> own
+same ..> own
+att --> load
+att --> read
+roll --> read
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | ReadFresh | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Keyring_unpinned
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Keyring_unpinned  (Keyring.tla) - negative test: a violation is expected
+header the reader accepts any signer: the attacker plants keys (violation expected)
+rectangle "Owner: init, set_recipients\nkeyring signed, encrypted to the recipients" as own #DDEEFF
+rectangle "Owner seals entries\nAES-GCM, needs loaded keys" as write #DDEEFF
+rectangle "Reader loads the keyring\nmy_id and kid must match" as load #DDEEFF
+rectangle "Reader reads an entry\nkid and path authenticate" as read #DDEEFF
+rectangle "Pinned signer\nonly its signature counts\n(off)" as pin #F2F2F2;line.dotted;line:grey
+rectangle "Any signer accepted" as unpin #FFB3B3
+rectangle "Path is additional data" as aad #BBEEBB
+rectangle "Path not authenticated\n(off)" as noaad #F2F2F2;line.dotted;line:grey
+rectangle "Removal: new identity, new keys" as newid #BBEEBB
+rectangle "Removal: set_recipients, same keys\n(off)" as same #F2F2F2;line.dotted;line:grey
+rectangle "Attacker writes to the database\nplants a keyring, moves, junk\nMaxAttacks=2" as att #FFB3B3
+rectangle "Attacker restores an older\nstate of the database\n(off)" as roll #F2F2F2;line.dotted;line:grey
+own --> load
+own --> write
+load --> read
+write --> read
+pin ..> load
+unpin --> load
+aad --> read
+noaad ..> read
+newid --> own
+same ..> own
+att --> load
+att --> read
+roll ..> read
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoPlantedKeys | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml

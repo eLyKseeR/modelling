@@ -1,0 +1,241 @@
+@startuml overview
+title csi: configurations and results
+note as N
+|= config |= module |= modelled behaviour |= result |
+| CsiNode | CsiNode | Lock per target, Admin adds or removes a policy, Plugin restart, Keys removed by target | <color:green>all hold</color> |
+| CsiNode_direct | CsiNode | Lock per target, Direct volumes, Admin adds or removes a policy, Plugin restart, Keys removed by target | <color:red>violates NoMountWithoutPolicy</color> |
+| CsiNode_nolock | CsiNode | No lock, Admin adds or removes a policy, Plugin restart, Keys removed by target | <color:red>violates OneMountPerTarget</color> |
+| CsiNode_restart | CsiNode | Lock per target, Admin adds or removes a policy, Plugin restart, Keys removed by target | <color:red>violates RestartKeepsMounts</color> |
+| CsiNode_revoke | CsiNode | Lock per target, Admin adds or removes a policy, Plugin restart, Keys removed by target | <color:red>violates MountCoveredNow</color> |
+| CsiNode_secret | CsiNode | Lock per target, Admin adds or removes a policy, Plugin restart, Keys stay after a restart | <color:red>violates SecretGoneAfterUnpublish</color> |
+end note
+@enduml
+
+@startuml CsiNode
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode  (CsiNode.tla) - all checks must hold
+header the plugin as it should be (keys removed by target), policies and restarts: all hold
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target" as lock #BBEEBB
+rectangle "No lock\nconcurrent calls on one target\n(off)" as nolock #F2F2F2;line.dotted;line:grey
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check\n(off)" as direct #F2F2F2;line.dotted;line:grey
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart" as bytarget #BBEEBB
+rectangle "Keys stay after a restart\n(0.12.0)\n(off)" as leak #F2F2F2;line.dotted;line:grey
+pub --> res
+res --> lock
+res ..> nolock
+lock --> mount
+nolock ..> mount
+direct ..> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub --> bytarget
+unpub ..> leak
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | NoMountWithoutPolicy | <color:green><b>holds</b></color> |
+| invariant | OneMountPerTarget | <color:green><b>holds</b></color> |
+| invariant | SecretGoneAfterUnpublish | <color:green><b>holds</b></color> |
+| property | PublishIdempotent | <color:green><b>holds</b></color> |
+| property | PublishOkLive | <color:green><b>holds</b></color> |
+| property | SnapshotFixed | <color:green><b>holds</b></color> |
+| property | Answered | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml CsiNode_direct
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode_direct  (CsiNode.tla) - negative test: a violation is expected
+header --direct-volumes: a volume with direct attributes is not under a policy (violation expected)
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target" as lock #BBEEBB
+rectangle "No lock\nconcurrent calls on one target\n(off)" as nolock #F2F2F2;line.dotted;line:grey
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check" as direct #FFB3B3
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart" as bytarget #BBEEBB
+rectangle "Keys stay after a restart\n(0.12.0)\n(off)" as leak #F2F2F2;line.dotted;line:grey
+pub --> res
+res --> lock
+res ..> nolock
+lock --> mount
+nolock ..> mount
+direct --> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub --> bytarget
+unpub ..> leak
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | NoMountWithoutPolicy | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml CsiNode_nolock
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode_nolock  (CsiNode.tla) - negative test: a violation is expected
+header without the lock per target two publishes start two processes (violation expected)
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target\n(off)" as lock #F2F2F2;line.dotted;line:grey
+rectangle "No lock\nconcurrent calls on one target" as nolock #FFB3B3
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check\n(off)" as direct #F2F2F2;line.dotted;line:grey
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart" as bytarget #BBEEBB
+rectangle "Keys stay after a restart\n(0.12.0)\n(off)" as leak #F2F2F2;line.dotted;line:grey
+pub --> res
+res ..> lock
+res --> nolock
+lock ..> mount
+nolock --> mount
+direct ..> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub --> bytarget
+unpub ..> leak
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | OneMountPerTarget | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml CsiNode_restart
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode_restart  (CsiNode.tla) - negative test: a violation is expected
+header a restart of the plugin ends the mount processes of the pods (ROADMAP: one mount pod per volume) (violation expected)
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target" as lock #BBEEBB
+rectangle "No lock\nconcurrent calls on one target\n(off)" as nolock #F2F2F2;line.dotted;line:grey
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check\n(off)" as direct #F2F2F2;line.dotted;line:grey
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart" as bytarget #BBEEBB
+rectangle "Keys stay after a restart\n(0.12.0)\n(off)" as leak #F2F2F2;line.dotted;line:grey
+pub --> res
+res --> lock
+res ..> nolock
+lock --> mount
+nolock ..> mount
+direct ..> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub --> bytarget
+unpub ..> leak
+legend bottom
+|= kind |= name |= TLC result |
+| property | RestartKeepsMounts | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml CsiNode_revoke
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode_revoke  (CsiNode.tla) - negative test: a violation is expected
+header a removed policy leaves the existing mount: it applies at the next mount (ROADMAP) (violation expected)
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target" as lock #BBEEBB
+rectangle "No lock\nconcurrent calls on one target\n(off)" as nolock #F2F2F2;line.dotted;line:grey
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check\n(off)" as direct #F2F2F2;line.dotted;line:grey
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart" as bytarget #BBEEBB
+rectangle "Keys stay after a restart\n(0.12.0)\n(off)" as leak #F2F2F2;line.dotted;line:grey
+pub --> res
+res --> lock
+res ..> nolock
+lock --> mount
+nolock ..> mount
+direct ..> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub --> bytarget
+unpub ..> leak
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | MountCoveredNow | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml CsiNode_secret
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title CsiNode_secret  (CsiNode.tla) - negative test: a violation is expected
+header 0.12.0: an unpublish after a restart leaves the key files in the state directory (violation expected)
+rectangle "Publish\n(kubelet: repeated, out of order,\nMaxReq=3 calls)" as pub #DDEEFF
+rectangle "Resolve\npolicy check, default deny\n(before the lock)" as res #DDEEFF
+rectangle "Lock per target" as lock #BBEEBB
+rectangle "No lock\nconcurrent calls on one target\n(off)" as nolock #F2F2F2;line.dotted;line:grey
+rectangle "Keys into state, start lxr_mount\nready or fails (no snapshot)" as mount #DDEEFF
+rectangle "Unpublish\nunmount, end process, remove keys" as unpub #DDEEFF
+rectangle "Direct volumes\nno policy check\n(off)" as direct #F2F2F2;line.dotted;line:grey
+rectangle "Admin adds or removes a policy\nMaxAdmin=1" as adm #FFB3B3
+rectangle "Backup adds a snapshot\nMaxSnaps=1" as snap #DDEEFF
+rectangle "Plugin restart\nMaxRestarts=1: children end, map lost" as rst #FFB3B3
+rectangle "Mount process crashes\nMaxDeaths=0\n(off)" as crash #F2F2F2;line.dotted;line:grey
+rectangle "Keys removed by target\nalso after a restart\n(off)" as bytarget #F2F2F2;line.dotted;line:grey
+rectangle "Keys stay after a restart\n(0.12.0)" as leak #FFB3B3
+pub --> res
+res --> lock
+res ..> nolock
+lock --> mount
+nolock ..> mount
+direct ..> res
+adm --> res
+snap --> mount
+rst --> mount
+crash ..> mount
+unpub ..> bytarget
+unpub --> leak
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | SecretGoneAfterUnpublish | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml

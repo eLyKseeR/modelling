@@ -1,0 +1,24 @@
+@startuml Transfer overview
+title Fetch.tla and Challenge.tla: chunks from sinks, challenges to sinks
+left to right direction
+database "sink 1" as S1
+database "sink 2" as S2
+rectangle "fetch (get_verified)" as F {
+  rectangle "part file per run and sink" as P
+  rectangle "verify: recorded hash" as V
+}
+database "chunk directory" as D
+actor "cache (read)" as C
+database "chunk record\nunused challenges, last_challenge" as R
+actor "lxr_audit" as A
+actor "lxr_distribute PUT" as U
+C --> F : announce, then read\n(Source_hook)
+S1 --> P : hedged GET
+S2 --> P : hedged GET
+P --> V
+V --> D : rename (atomic)
+U --> R : Make: new numbers
+A --> R : Take, Store
+A --> S1 : Send the challenge\n(after Store)
+note bottom of R : a number is never sent twice
+@enduml

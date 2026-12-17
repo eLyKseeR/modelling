@@ -28,7 +28,7 @@
 |---|---|---|
 | `TypeOK` | invariant | types |
 | `NoFalseProof` | invariant | a relayed (facade) answer is never accepted |
-| `ProofSound` | invariant | a proof means every chunk was answered, by a holder of the data |
+| `ProofSound` | invariant | a proof means every chunk was answered, by a holder that keeps every byte range |
 | `RepAboveThreshold` | invariant | the reputation stays above `Thr` |
 | `HonestGetsProof` | invariant | an honest, fast, reachable SP always gets the proof |
 | `NoProof` | invariant | an SP lacking a chunk never gets the proof |
@@ -50,7 +50,7 @@
 | `PoS_drop` | drops a chunk | `RepAboveThreshold` violated |
 | `PoS_facade_bad` | relay within the deadline | `NoProof` violated: the facade gets a proof |
 | `PoS_part_long` | partition of 4 ticks | `HonestGetsProof` violated |
-| `PoS_partial` | keeps one of two byte ranges per chunk | `NoProof` violated: probes on the kept half give a proof |
+| `PoS_partial` | keeps one of two byte ranges per chunk | `ProofSound` violated (and `NoProof`): probes on the kept half give a proof |
 | `PoS_big` | as `PoS`, 3 chunks, 5 nonces (`make big`) | all hold |
 | `PoS_part_ok_big` | as `PoS_part_ok`, 3 chunks, 5 nonces (`make big`) | honest SP still gets the proof |
 

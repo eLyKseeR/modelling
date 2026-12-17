@@ -104,7 +104,7 @@ PaidImpliesHeld == st = "paid" => held = Chunks
 \* E5: profit of the SP after settlement, and the profit of an honest one
 SpCost == StoreCost * Cardinality(HeldInit) - DropSaving * Cardinality(HeldInit \ held)
           + RelayCost * Cardinality(cheated)
-SpProfit == bal["sp"] - SpInit + 0 - SpCost
+SpProfit == bal["sp"] - SpInit - SpCost
 HonestProfit == (Price - Fee) - StoreCost * Cardinality(Chunks)
 NoGain == st \in {"paid", "refunded"} => SpProfit <= HonestProfit
 \* a failed proof costs the writer nothing: the stake covers the fee (needs Stake >= Fee)

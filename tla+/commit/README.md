@@ -1,6 +1,6 @@
 # commit: commit ordering and crash consistency
 
-`Commit.tla` models the write path from "block accepted" to "metadata active and chunks replicated", with crash, restart, retry and the loss of a sink. It asks which ordering and atomicity assumptions the protocol needs so that a crash or a failed write cannot destroy an active file version. The protocol is described in [`../../07-Commit.md`](../../07-Commit.md). Run with `make commit` in [`..`](../README.md).
+`Commit.tla` models the write path from "block accepted" to "metadata active and chunks replicated", with crash, restart, retry and the loss of a sink. It asks which ordering and atomicity assumptions the protocol needs so that a crash or a failed write cannot destroy an active file version. The protocol is described in [`../../07-Commit.md`](../../07-Commit.md). Run with `make commit` in [`..`](../README.md). Updated for `elykseer-ml` 0.12.0 (snapshot step, encrypted entries): see [Update for 0.12.0](#update-for-0120).
 
 ![overview](../out/commit/Commit%20overview.png)
 
@@ -17,7 +17,7 @@ Read on 2026-12-03: `elykseer-ml` at `f2d6999` (v0.10.3-7) and `elykseer-rs` at 
 | H5 | failed extraction in the middle of a run | confirmed, differs between ml and rs, see below | ml `theories/Environment.v:95-96`; rs `src/environment.rs:162,170` |
 | H6 | metadata is active before the chunks are replicated | confirmed | `lxr_distribute` is a separate tool; rs has none (`src/bin`) |
 | H7 | dedup carries old references forward | confirmed | ml `theories/Processor.v:106-107`; rs `src/processor.rs:210-211` |
-| H8 | two stores, no common commit | confirmed | ml: two commits (`elykseer-utils/relkeys.ml`, `relfiles.ml`, each `with_tree_exn`); rs: one file per entry |
+| H8 | two stores, no common commit | confirmed; in 0.12.0 both are in one database, still two commits | ml: two commits (`elykseer-utils/relkeys.ml`, `relfiles.ml`, each `with_tree_exn`); rs: one file per entry |
 
 **H5 in detail.** After `finalise` returns `None` the writable environment is kept and the block is appended to the assembly that had no room.
 
@@ -36,6 +36,21 @@ Read on 2026-12-03: `elykseer-ml` at `f2d6999` (v0.10.3-7) and `elykseer-rs` at 
 6. `lxr_distribute` is always a separate run; `lxr_backup` does not call it.
 7. Restore reads only the local chunk directory (ml `theories/Assembly.v:288`, rs `src/assembly.rs:369`). Chunks that exist only on sinks need a `GET` first. In the model "has chunks" means local *or* on a sink, so it assumes that `GET`.
 8. `check_keys` only reports and makes the exit code non-zero. The reference stays (ml `bin/lxr_backup.ml:139-152`, rs `src/bin/lxr_backup.rs:231`).
+
+## Update for 0.12.0
+
+Read on 2026-12-14: `elykseer-ml` at 89622a7 (0.12.0). H1 to H8 above were read at 0.10.3-7; what 0.12.0 changes:
+
+| # | change | status | evidence |
+|---|---|---|---|
+| U1 | a snapshot after the commit of the metadata: a branch `snapshot/<id>/<time>` at the head | confirmed; modelled (`Snapshots`) | ml `bin/lxr_backup.ml:86`, `elykseer-utils/relfiles.ml:158` |
+| U2 | file metadata **and** the listing changes of the directories (`Reldirs.changes`) in one commit (`Relfiles.add_all ~changes`) | confirmed; `Snapshot.tla` models it | ml `elykseer-utils/relfiles.ml:65`, `bin/lxr_backup.ml:48` |
+| U3 | the keys of the assemblies (relkeys) are still committed first, at the end of the run (H1, H2 stand): `output_relations`: `output_rel_keys`, then `output_rel_files` | confirmed | ml `bin/lxr_backup.ml:99-101,246` |
+| U4 | **H4, H5 changed in ml**: an assembly that cannot be written aborts the run, `no meta data saved` (`Backup_aborted`); no reference to an unwritten assembly is committed. This is rule 4 and 5 below for ml; a failed commit of the keys is still only counted (`fail`), the files follow | confirmed (the abort); not tested | ml `bin/lxr_backup.ml:131-136,239-246` |
+| U5 | every entry of the database is sealed (AES-256-GCM, the path as additional data), its name is a keyed hash; a writer without the keys of the identity stores nothing (`Metacrypt.seal` raises). The keys are in the **keyring** of the identity: encrypted to several recipients, signed, read with a pinned signer | confirmed; the model takes sealed entries as the entries; see [`../keyring`](../keyring/README.md) | ml `elykseer-utils/metacrypt.ml`, `keyring.ml` |
+| U6 | the damaged listing is an error unless `--repair` (phase 4); an unreadable file keeps its previous entry | confirmed in the Rocq part | `Listing.v` |
+
+What the model got: `Snapshots` (a snapshot of the metadata of all files after every complete run, `TakeSnap`; the earlier backup has one) and the retention `Retire = unreferenced_snaps`: an assembly is retired only if no active metadata **and no snapshot** references it. `SnapshotsRestorable`: every file of every snapshot has its keys and chunks. A crash between the commit and the branch (`SnapCrash`) leaves a run without a snapshot. `Snapshot.tla` has the run, the second run at the same time and a mount.
 
 ## The model
 
@@ -62,7 +77,8 @@ Read on 2026-12-03: `elykseer-ml` at `f2d6999` (v0.10.3-7) and `elykseer-rs` at 
 | `W` | chunks of an assembly per sink on the first distribution, `W < NC`; without distribution it has no effect |
 | `MaxLoss` | sinks that may be lost, at most (number of sinks - `R`) |
 | `Dedup` | a block may be unchanged and keep the reference of the active version |
-| `Retire` | `never`, `by_age` (older than the last complete run), `unreferenced` |
+| `Retire` | `never`, `by_age` (older than the last complete run), `unreferenced` (by active metadata), `unreferenced_snaps` (also by no snapshot) |
+| `Snapshots` | a snapshot of the metadata after every complete run (0.12); `FALSE` keeps the model of 0.10.3 |
 
 A run that refused a file (`GuardRefs`) may be started again.
 
@@ -82,6 +98,7 @@ A run that refused a file (`GuardRefs`) may be started again.
 | `StoredStable` | action | `Stored(a)` never becomes false |
 | `Converges` | liveness | in the end every file is active in the last version and restorable |
 | `Replicated` | liveness | in the end every referenced assembly is `Stored` |
+| `SnapshotsRestorable` | invariant | every file of every snapshot has the keys and chunks of what it references |
 
 `PrevVersionIntact` is strict: the moment of truncation already violates it, since a restore at that moment fails. `NoTornActive` shows that a crash makes the damage permanent.
 
@@ -127,6 +144,8 @@ Base instance: 2 files (one already active), `NB = K = NC = 2`, `R = 2`, 2 sinks
 | [`Commit_dedup`](./Commit_dedup.cfg) | two runs with dedup | `DedupRefsLive` holds | 10,262 | [view](../out/commit_configs/Commit_dedup.png) |
 | [`Commit_dedup_retire`](./Commit_dedup_retire.cfg) | retire by age | `DedupRefsLive` violated (H7) | | [view](../out/commit_configs/Commit_dedup_retire.png) |
 | [`Commit_dedup_retire_refs`](./Commit_dedup_retire_refs.cfg) | retire only unreferenced | holds | 19,815 | [view](../out/commit_configs/Commit_dedup_retire_refs.png) |
+| [`Commit_snap`](./Commit_snap.cfg) | a snapshot after every run, retire what no metadata and no snapshot references | `DedupRefsLive`, `SnapshotsRestorable`, `Converges` hold | 13,218 | [view](../out/commit_configs/Commit_snap.png) |
+| [`Commit_snap_retire`](./Commit_snap_retire.cfg) | a snapshot after every run, retire by active metadata only | `SnapshotsRestorable` violated: the earlier snapshot loses its assembly | | [view](../out/commit_configs/Commit_snap_retire.png) |
 
 Larger instances (`make big`, same expectations, all pass):
 
@@ -138,7 +157,7 @@ Larger instances (`make big`, same expectations, all pass):
 | [`Commit_dedup_big`](./Commit_dedup_big.cfg) | `NB = K = 2` | 156,173 | [view](../out/commit_configs/Commit_dedup_big.png) |
 | [`Commit_dist_lag_big`](./Commit_dist_lag_big.cfg) | 2 files, one already active | 401,823 | [view](../out/commit_configs/Commit_dist_lag_big.png) |
 
-Without a crash, `Commit_keysfirst` has 47 distinct states.
+Without a crash, `Commit_keysfirst` has 47 distinct states. The configs before `Commit_snap` have `Snapshots = FALSE`: same models, same state counts as at 0.10.3.
 
 ## Which design for rs
 
@@ -161,7 +180,7 @@ The two choices are independent: the order or atomicity of the commit decides sa
 4. Commit a file's metadata only if every referenced assembly has a durable key and all its chunks; otherwise keep the previous version and report (`Commit_failextract`).
 5. After a failed extraction give the assembly up: no more blocks into it, no references to it (H5).
 6. Remove local chunks only after `R` sink copies are confirmed (`Commit_gc_eager`).
-7. Retire an assembly (rotation, retention) only if no active file metadata references it (`Commit_dedup_retire`). The model retires between runs; retiring while a backup runs is not checked.
+7. Retire an assembly (rotation, retention) only if no active file metadata **and no snapshot** references it (`Commit_dedup_retire`, `Commit_snap_retire`). The model retires between runs; retiring while a backup runs is not checked.
 
 For the distribution:
 

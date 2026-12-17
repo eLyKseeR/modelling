@@ -18,11 +18,11 @@ This repository contains models of the processes and data relations in [eLyKseeR
 
 ## Status
 
-The model reflects [elykseer-ml](https://github.com/eLyKseeR) v0.10.3 including the move of the _Distribution_ into Rocq (commit f42b221, 2026-11-13). The _Snapshot_ is part of the model but still planned.
+The model reflects [elykseer-ml](https://github.com/eLyKseeR) v0.12.0 (89622a7), including the move of the _Distribution_ into Rocq (commit f42b221, 2026-11-13), the snapshots, the encrypted meta data and the keyring, and the CSI plugin (see `tla+/`).
 
 The diagrams are written in PlantUML (`relations.uml/`, `services.uml/`) and rendered to `out/<folder>/<file>/<diagram name>.png`:
 
 ```sh
 cd services.uml   # or relations.uml
-for f in *.puml; do java -jar plantuml.jar -tpng -o "$PWD/../out/services.uml/${f%.puml}" "$f"; done
+for f in *.puml; do java -jar ../tla+/ext/plantuml.jar -tpng -o "$PWD/../out/services.uml/${f%.puml}" "$f"; done
 ```

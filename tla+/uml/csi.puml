@@ -1,0 +1,26 @@
+@startuml CsiNode overview
+title CsiNode.tla: who decides what on a node
+left to right direction
+actor "kubelet\n(trusted: target, pod namespace)" as K
+actor "pod\n(untrusted: repository,\nsnapshot, sub path)" as P
+actor "cluster admin\n(policies)" as A
+rectangle "CSI plugin (privileged)" as plugin {
+  rectangle "Resolve\npolicy: default deny" as R
+  rectangle "lock per target" as L
+  rectangle "state: key files\n(emptyDir in memory)" as S
+  rectangle "mounts[target]" as M
+}
+rectangle "lxr_mount\n(child of the plugin)" as X
+database "repository database\n(snapshots = branches)" as DB
+P --> K : volume attributes
+K --> R : NodePublishVolume
+A --> R : LxrAccessPolicy
+R --> L : allowed
+L --> S : write keys
+L --> X : start
+X --> DB : read one snapshot
+L --> M : entry
+K --> L : NodeUnpublishVolume
+note bottom of R : direct volumes skip this check\n(--direct-volumes, chart default on)
+note bottom of X : a restart of the plugin ends it;\nthe mount stays
+@enduml

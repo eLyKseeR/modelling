@@ -1,0 +1,18 @@
+@startuml Snapshot overview
+title Snapshot.tla: a backup run, its snapshot and a mount
+actor "lxr_backup (run)" as B
+actor "second run" as B2
+database "assemblies\n(key + chunks)" as A
+database "tree of the identity" as T {
+  rectangle "listing of each directory\nname -> file hash" as L
+  rectangle "relation of each file hash\nblocks, assemblies" as R
+}
+rectangle "snapshot/<id>/<time>\n(a branch: a tree that never changes)" as S
+actor "lxr_mount" as M
+B --> A : 1. upload changed files
+B --> T : 2. ONE commit:\nRelfiles.add_all with the\nlisting changes
+B --> S : 3. branch at the head
+B2 --> T : may commit between\n2 and 3
+M --> S : at_snapshot: reads\nlistings and relations
+note bottom of T : two commits would let the snapshot\nof the second run name a listing\nwithout its relation
+@enduml

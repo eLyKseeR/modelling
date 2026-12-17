@@ -13,7 +13,7 @@ note as N
 | PoS_facade_bad | PoS | Lost chunk, Facade relay | <color:red>violates NoProof</color> |
 | PoS_lost | PoS | Lost chunk | <color:red>violates HonestGetsProof</color> |
 | PoS_part_long | PoS | Partition | <color:red>violates HonestGetsProof</color> |
-| PoS_partial | PoS | Partial holder | <color:red>violates NoProof</color> |
+| PoS_partial | PoS | Partial holder | <color:red>violates ProofSound</color> |
 | PoS_slow | PoS | Slow SP | <color:red>violates HonestGetsProof</color> |
 end note
 @enduml
@@ -483,7 +483,8 @@ cut ..> respond
 part --> respond
 legend bottom
 |= kind |= name |= TLC result |
-| invariant | NoProof | <color:red><b>violated (expected)</b></color> |
+| invariant | ProofSound | <color:red><b>violated (expected)</b></color> |
+| invariant | NoProof | not reached |
 endlegend
 @enduml
 

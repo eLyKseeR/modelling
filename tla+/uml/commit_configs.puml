@@ -17,6 +17,7 @@ note as N
 | Commit_keysfirst | Commit | Crash + restart | <color:green>all hold</color> |
 | Commit_keysfirst_big | Commit | Crash + restart | <color:green>all hold</color> |
 | Commit_rsdesign | Commit | Persist key, Guard references, Chunk write fails, Crash + restart | <color:green>all hold</color> |
+| Commit_snap | Commit | Crash + restart, Dedup, Retire unreferenced, Snapshot after the commit | <color:green>all hold</color> |
 | Commit_dedup_retire | Commit | Crash + restart, Dedup, Retire by age | <color:red>violates DedupRefsLive</color> |
 | Commit_dist_loss_full | Commit | Crash + restart, Distribute, Sink lost, Remove local chunks | <color:red>violates NoSinkComplete</color> |
 | Commit_failextract | Commit | Chunk write fails, Crash + restart | <color:red>violates ActiveRestorable</color> |
@@ -25,6 +26,7 @@ note as N
 | Commit_inplace | Commit | Overwrite in place, Crash + restart | <color:red>violates PrevVersionIntact</color> |
 | Commit_inplace_torn | Commit | Overwrite in place, Crash + restart | <color:red>violates NoTornActive</color> |
 | Commit_keys_at_end | Commit | Crash + restart | <color:red>violates OrphanBound1</color> |
+| Commit_snap_retire | Commit | Crash + restart, Dedup, Retire unreferenced, Snapshot after the commit | <color:red>violates SnapshotsRestorable</color> |
 end note
 @enduml
 
@@ -52,6 +54,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -70,6 +74,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -107,6 +114,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=2" as dedup #BBEEBB
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -125,6 +134,9 @@ files ..> gce
 dedup --> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -162,6 +174,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=2" as dedup #BBEEBB
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -180,6 +194,9 @@ files ..> gce
 dedup --> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -217,6 +234,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=2" as dedup #BBEEBB
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced" as retu #BBEEBB
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -235,6 +254,9 @@ files ..> gce
 dedup --> add
 files ..> ret
 files --> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -272,6 +294,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -290,6 +314,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NoSinkComplete | <color:green><b>holds</b></color> |
@@ -329,6 +356,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -347,6 +376,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NoSinkComplete | <color:green><b>holds</b></color> |
@@ -386,6 +418,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -404,6 +438,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NoSinkComplete | <color:green><b>holds</b></color> |
@@ -443,6 +480,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -461,6 +500,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -498,6 +540,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -516,6 +560,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -552,6 +599,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -570,6 +619,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -606,6 +658,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -624,6 +678,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -661,6 +718,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -679,6 +738,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -716,6 +778,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -734,6 +798,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -770,6 +837,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -788,6 +857,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -824,6 +896,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -842,6 +916,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | TypeOK | <color:green><b>holds</b></color> |
@@ -849,6 +926,67 @@ legend bottom
 | invariant | ActiveRestorable | <color:green><b>holds</b></color> |
 | invariant | NoTornActive | <color:green><b>holds</b></color> |
 | invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| property | PrevVersionIntact | <color:green><b>holds</b></color> |
+| property | Converges | <color:green><b>holds</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_snap
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_snap  (Commit.tla) - all checks must hold
+header snapshots after every run; retire only what no active metadata and no snapshot references
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots" as rets #BBEEBB
+rectangle "Snapshot after the commit\n(branch at the head)" as snap #BBEEBB
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files ..> ret
+files ..> retu
+files --> rets
+files --> snap
+snap --> rets
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | TypeOK | <color:green><b>holds</b></color> |
+| invariant | KeyBeforeRef | <color:green><b>holds</b></color> |
+| invariant | ActiveRestorable | <color:green><b>holds</b></color> |
+| invariant | NoTornActive | <color:green><b>holds</b></color> |
+| invariant | NeverLoseLastCopy | <color:green><b>holds</b></color> |
+| invariant | DedupRefsLive | <color:green><b>holds</b></color> |
+| invariant | SnapshotsRestorable | <color:green><b>holds</b></color> |
 | property | PrevVersionIntact | <color:green><b>holds</b></color> |
 | property | Converges | <color:green><b>holds</b></color> |
 endlegend
@@ -878,6 +1016,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=2" as dedup #BBEEBB
 rectangle "Retire by age" as ret #FFB3B3
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -896,6 +1036,9 @@ files ..> gce
 dedup --> add
 files --> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | DedupRefsLive | <color:red><b>violated (expected)</b></color> |
@@ -926,6 +1069,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -944,6 +1089,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NoSinkComplete | <color:red><b>violated (expected)</b></color> |
@@ -974,6 +1122,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -992,6 +1142,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | ActiveRestorable | <color:red><b>violated (expected)</b></color> |
@@ -1022,6 +1175,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -1040,6 +1195,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | KeyBeforeRef | <color:red><b>violated (expected)</b></color> |
@@ -1070,6 +1228,8 @@ rectangle "Remove local chunks\neagerly" as gce #FFB3B3
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -1088,6 +1248,9 @@ files --> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NeverLoseLastCopy | <color:red><b>violated (expected)</b></color> |
@@ -1118,6 +1281,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -1136,6 +1301,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | property | PrevVersionIntact | <color:red><b>violated (expected)</b></color> |
@@ -1166,6 +1334,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -1184,6 +1354,9 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | NoTornActive | <color:red><b>violated (expected)</b></color> |
@@ -1214,6 +1387,8 @@ rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:
 rectangle "Dedup\nRuns=1\n(off)" as dedup #F2F2F2;line.dotted;line:grey
 rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
 rectangle "Retire unreferenced\n(off)" as retu #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)\n(off)" as snap #F2F2F2;line.dotted;line:grey
 add --> ext
 ext --> keys
 keys --> files
@@ -1232,8 +1407,64 @@ files ..> gce
 dedup ..> add
 files ..> ret
 files ..> retu
+files ..> rets
+files ..> snap
+snap ..> rets
 legend bottom
 |= kind |= name |= TLC result |
 | invariant | OrphanBound1 | <color:red><b>violated (expected)</b></color> |
+endlegend
+@enduml
+
+@startuml Commit_snap_retire
+left to right direction
+skinparam shadowing false
+skinparam roundCorner 12
+title Commit_snap_retire  (Commit.tla) - negative test: a violation is expected
+header retire what no active metadata references: an older snapshot loses its assembly (violation expected)
+rectangle "Add blocks\nK=1 per assembly" as add #DDEEFF
+rectangle "Extract chunks\nNC=2, one at a time" as ext #DDEEFF
+rectangle "Commit keys" as keys #DDEEFF
+rectangle "Commit file metadata" as files #DDEEFF
+rectangle "Persist key\nper assembly\n(off)" as per #F2F2F2;line.dotted;line:grey
+rectangle "Files before keys\n(off)" as ff #F2F2F2;line.dotted;line:grey
+rectangle "Atomic commit\nkeys + files\n(off)" as atom #F2F2F2;line.dotted;line:grey
+rectangle "Overwrite in place\n(off)" as inpl #F2F2F2;line.dotted;line:grey
+rectangle "Guard references\nkey and chunks durable\n(off)" as guard #F2F2F2;line.dotted;line:grey
+rectangle "Chunk write fails\nMaxFails=0\n(off)" as fail #F2F2F2;line.dotted;line:grey
+rectangle "Crash + restart\nMaxCrashes=1" as crash #FFB3B3
+rectangle "Distribute\nR=2 copies, 1 of 2 chunks per sink\n(off)" as put #F2F2F2;line.dotted;line:grey
+rectangle "Sink lost\nMaxLoss=0, share reassigned\n(off)" as loss #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\nafter R copies\n(off)" as gcr #F2F2F2;line.dotted;line:grey
+rectangle "Remove local chunks\neagerly\n(off)" as gce #F2F2F2;line.dotted;line:grey
+rectangle "Dedup\nRuns=2" as dedup #BBEEBB
+rectangle "Retire by age\n(off)" as ret #F2F2F2;line.dotted;line:grey
+rectangle "Retire unreferenced" as retu #BBEEBB
+rectangle "Retire unreferenced\nby metadata and snapshots\n(off)" as rets #F2F2F2;line.dotted;line:grey
+rectangle "Snapshot after the commit\n(branch at the head)" as snap #BBEEBB
+add --> ext
+ext --> keys
+keys --> files
+ext ..> per
+per ..> keys
+ff ..> files
+atom ..> files
+inpl ..> files
+guard ..> files
+fail ..> ext
+crash --> ext
+files ..> put
+loss ..> put
+put ..> gcr
+files ..> gce
+dedup --> add
+files ..> ret
+files --> retu
+files ..> rets
+files --> snap
+snap ..> rets
+legend bottom
+|= kind |= name |= TLC result |
+| invariant | SnapshotsRestorable | <color:red><b>violated (expected)</b></color> |
 endlegend
 @enduml
